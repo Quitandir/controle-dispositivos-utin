@@ -28,13 +28,25 @@ async function pastaDoAno(ano: number, qual: PastaDrive): Promise<string> {
   if (!raiz) throw new Error(`${PASTAS[qual]} não configurada`);
   const drive = getDrive();
 
-  const busca = await drive.files.list({
-    q: `'${raiz}' in parents and name = '${ano}' and mimeType = '${PASTA_MIME}' and trashed = false`,
-    fields: "files(id)",
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
-    corpora: "allDrives",
-  });
+  // A conta de serviço não é membro do Drive compartilhado: só enxerga as pastas compartilhadas
+  // com ela. Pasta fora disso dá 404 ("File not found"), que aqui vira uma mensagem que diz o que fazer.
+  const busca = await drive.files
+    .list({
+      q: `'${raiz}' in parents and name = '${ano}' and mimeType = '${PASTA_MIME}' and trashed = false`,
+      fields: "files(id)",
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+      corpora: "allDrives",
+    })
+    .catch((e: { code?: number }) => {
+      if (e.code === 404) {
+        throw new Error(
+          `O sistema não tem acesso à pasta do Drive configurada em ${PASTAS[qual]}. Compartilhe a pasta com ` +
+            `${process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL} como Administrador de conteúdo.`,
+        );
+      }
+      throw e;
+    });
   const existente = busca.data.files?.[0]?.id;
   if (existente) return existente;
 
