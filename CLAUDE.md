@@ -31,6 +31,7 @@ controle-dispositivos/
 ├── seed-usuarios.ts                (contas autorizadas a entrar; só adiciona, nunca remove)
 ├── compilar-conferencia.ts         (compilado do fim do ano num PDF único: `npm run compilado:dev|producao`; só lê)
 ├── compilados/                     (saída do compilado; fora do git, tem e-mails de alunos)
+├── migrar-manutencao.ts            (leva os "Com a UTIN" antigos para a manutenção: prévia por padrão; --aplicar <endpoint-neon>)
 └── src/
     ├── auth.ts                     (config do Auth.js: Google + trava de domínio)
     ├── proxy.ts                    (substitui middleware.ts no Next 16; protege páginas)
@@ -48,6 +49,9 @@ controle-dispositivos/
     │   ├── relatorio.ts            (tipos do retrato da visita, código REL-AAAA-NNNN, resumos, textos fixos)
     │   ├── relatorio-dados.ts      (monta o retrato a partir do banco; conta pendentes)
     │   ├── relatorio-pdf.tsx       (PDF com @react-pdf/renderer)
+    │   ├── manutencao.ts           (manutenção: código MAN-AAAA-NNNN, validação de quem assina, textos do e-mail)
+    │   ├── manutencao-dados.ts     (itens com a UTIN; emitirComprovante: PDF no Drive + e-mail, refaz só o que faltou)
+    │   ├── manutencao-pdf.tsx      (PDF do comprovante de entrada/saída, com a assinatura)
     │   ├── drive.ts                (Service Account no Drive compartilhado: salva/baixa PDFs)
     │   ├── gmail.ts                (envia e-mail em nome de quem está logado, via refresh token)
     │   ├── acesso.ts               (emailAutorizado: lista de contas, com cache de 1 min)
@@ -77,9 +81,18 @@ controle-dispositivos/
         │   ├── FormularioVistoriaTela.tsx (formulário de vistoria — registrar e editar)
         │   ├── ObservacoesVisita.tsx   (aba "Observações": texto da visita que entra no relatório)
         │   ├── AbasDispositivos.tsx    (abas genéricas da página da escola)
-        │   └── PainelRelatorio.tsx     (gerar relatório, abrir no Drive, enviar à escola)
+        │   ├── PainelRelatorio.tsx     (gerar relatório, abrir no Drive, enviar à escola)
+        │   └── manutencao/             (NavManutencao, ListaManutencao, FormularioEntrada, FormularioSaida,
+        │                                DadosPessoa, CampoAssinatura (canvas), ResultadoComprovantes, BotaoReenviar)
         ├── entrar/page.tsx         (tela de login customizada)
         ├── buscar/page.tsx         (busca exata da home: patrimônio, nº de série ou IMEI; um resultado → vai direto)
+        ├── manutencao/
+        │   ├── page.tsx            (equipamentos com a UTIN, por escola; marcar "aguardando tela")
+        │   ├── entrada/page.tsx    (registrar entrada: patrimônios, quem entregou, assinatura)
+        │   ├── saida/page.tsx      (registrar saída: escolher a escola, marcar os itens, assinatura)
+        │   ├── historico/page.tsx  (todas as entradas e saídas, busca, reenviar comprovante)
+        │   ├── assinatura/[id]/route.ts (PNG da assinatura, carregado sob demanda no histórico)
+        │   └── actions.ts          (buscarAparelho, registrarEntrada, registrarSaida, marcarAguardandoTela, reenviarComprovante)
         ├── escola/[id]/
         │   ├── page.tsx            (abas Chromebooks/Tablets/Telas/Observações/Relatórios da escola)
         │   ├── actions.ts          (server actions: status, observações e vistorias de telas)
@@ -128,6 +141,15 @@ visitas: id, escolaId, ano, numero, versao (unique ano+numero+versao), retrato (
 tokensGoogle: email (pk), refreshToken, atualizadoEm   (só servidor; usado para gmail.send)
 
 usuariosAutorizados: email (pk, minúsculas), nome, criadoEm
+
+manutencaoEventos: id, tipo ('entrada'|'saida'), origem ('app'|'migracao'), escolaId (recebe o comprovante),
+                   ano, numero (MAN-AAAA-NNNN, unique ano+numero; null na migração), pessoaNome, pessoaMatricula,
+                   assinatura (PNG em data URL), registradoPor, registradoPorNome, registradoEm,
+                   driveFileId, driveUrl, enviadoPara, enviadoEm
+
+manutencaoItens: id, tipo ('chromebook'|'tablet'), chromebookId, tabletId, entradaId, saidaId (null = com a UTIN),
+                 descricao, statusAnterior, aguardandoTela, aguardandoTelaEm, aguardandoTelaPor
+                 (índices únicos parciais: um aparelho só tem um item aberto)
 ```
 
 Schema é aplicado via `npx drizzle-kit push` — **não há pasta de migrations versionada**, o projeto usa push direto no banco até agora.
@@ -152,6 +174,7 @@ NEXTAUTH_URL        (só local; produção não precisa, Auth.js detecta sozinho
 DATABASE_URL         (produção: string com -pooler)
 CRON_SECRET
 DRIVE_PASTA_RELATORIOS_ID  (pasta "Relatórios de visitas" no Drive compartilhado "Time Google")
+DRIVE_PASTA_MANUTENCAO_ID  (pasta "Comprovantes de manutenção"; produção e prévia com pastas diferentes)
 NEXT_PUBLIC_SENTRY_DSN     (sem ela o Sentry fica desligado — ex.: local)
 SENTRY_ORG, SENTRY_PROJECT, SENTRY_AUTH_TOKEN   (só no build da Vercel: envio de source maps)
 ```
@@ -181,7 +204,9 @@ SENTRY_ORG, SENTRY_PROJECT, SENTRY_AUTH_TOKEN   (só no build da Vercel: envio d
 - Assinatura: **a lápis no app do Drive no tablet** (diretor + pessoa do time), não assinatura eletrônica. O Drive salva a anotação **no mesmo arquivo** (testado), então "Enviar à escola" baixa a versão atual e anexa.
 - E-mail sai **da conta de quem está logado** (escopo `gmail.send` no login, refresh token na tabela `tokensGoogle`), com cópia para a própria pessoa e cópia oculta para `time.google@` (grupo do time); as respostas vão para `time.google@` (`Reply-To`). Destino: `escolas.email` (padrão com sublinhado, `emef_x@`).
 - **Acesso restrito a uma lista** (`usuariosAutorizados`), mantida por script/SQL, sem tela. Conferida no login **e a cada navegação** (callback `authorized` do proxy), com cache de 1 min — remover alguém corta o acesso mesmo com sessão válida. `/entrar` trata "com sessão mas fora da lista" para não entrar em loop com o proxy.
-- **Status "recolhido" do Chromebook aparece como "Aguardando tela"** (desde 09/11/2026): o aparelho fica com a UTIN esperando a escola comprar a tela para o reparo, o que pode levar mais de um ano. Só o rótulo mudou; o valor no banco continua `recolhido`, e nos tablets continua "Recolhido". No PDF, o rótulo é por tipo (`rotuloStatus`); o resumo e a seção "recolhidos pela UTIN" juntam os dois tipos.
+- **Status `recolhido` = "Com a UTIN"** (desde 03/12/2026, nos dois tipos): antes era "Aguardando tela" nos Chromebooks (09/11) e "Recolhido" nos tablets. O valor no banco continua `recolhido` (`STATUS_COM_A_UTIN`). "Aguardando tela" virou uma marcação no item da manutenção (só Chromebook). No PDF da visita: coluna "Com a UTIN" no resumo, seção "Dispositivos com a UTIN, em manutenção" e "(aguardando tela)" no status (campo opcional `aguardandoTela` no retrato).
+- **Manutenção na UTIN** (03/12/2026, substitui a planilha de papel): tela `/manutencao`, link no topo. **Entrada**: patrimônio (ou nº de série do Chromebook) um a um, descrição opcional, "aguardando tela" (Chromebook), nome + matrícula de quem entregou e **assinatura desenhada no tablet** (canvas → PNG). Ao registrar, o status vira "Com a UTIN" (com histórico) e cada escola recebe um **comprovante PDF por e-mail** (mesmo esquema do relatório: conta de quem está logado, Cco e Reply-To `time.google@`). Aparelhos de várias escolas numa entrega: uma assinatura, um comprovante por escola. **Saída**: escolhe a escola, marca os itens, nome + matrícula + assinatura; o status volta a **"Localizado"**. O comprovante vai sempre para a **escola de registro** do aparelho, mesmo que quem entregue ou retire seja de outra (favores entre diretores). Só Chromebooks e tablets. **"Com a UTIN" só muda pela manutenção**: a lista da escola mostra "Na manutenção desde…" e trava o status; as actions recusam mudar status, escolher "Com a UTIN" à mão e transferir tablet em manutenção (a escola só muda depois da saída). Desmarcar "localizado" depois de uma saída volta a não conferido, nunca à UTIN. Sem aviso automático de "pronto para retirar" (o time avisa à mão). Comprovante: numeração única por ano para entradas e saídas (`MAN-2026-0001`); se o Drive ou o e-mail falhar, o registro fica salvo e o histórico tem "Gerar e enviar comprovante" (refaz só o que faltou). PDFs em `Comprovantes de manutenção/<ano>/`. Escola sem e-mail (ex.: SME Time Google): o comprovante fica só no Drive.
+- **Migração para a manutenção** (`migrar-manutencao.ts`): os aparelhos que já estavam "Com a UTIN" ganham uma entrada `origem='migracao'` (sem assinatura nem comprovante, com a data e quem marcou o status), agrupada por escola + pessoa + dia; Chromebooks entram com "aguardando tela". Descrições combinadas: tablet 156276 (fica na SME Time Google por ora) e 154900. Produção em 03/12/2026: 68 Chromebooks + 2 tablets (o 155223 já tinha voltado a "Localizado"). Aplicado no `dev` em 03/12/2026.
 - **Checkbox "localizado"** ao lado do dropdown: marcar grava `localizado`; desmarcar volta ao status anterior **segundo o histórico** (`reverterLocalizado*`), podendo voltar a `null` (não conferido).
 - **Sentry**: só erros (`tracesSampleRate: 0`), **sem Session Replay** e `sendDefaultPii: false` — as telas mostram e-mails de alunos. Usuário identificado só pelo e-mail da equipe. Erros de login vão pelo `logger` do Auth.js; falhas de Drive/Gmail nas actions do relatório são capturadas explicitamente (elas devolvem `{ok:false}` em vez de lançar).
 - Nomes de escola exigiram reconciliação manual entre três fontes (Admin Console, planilha de EMEIs, planilha de tablets) — ver o histórico completo em `/projects/.../areas/controle-dispositivos.md` na memória do Claude se for preciso entender alguma grafia específica.
@@ -193,6 +218,8 @@ SENTRY_ORG, SENTRY_PROJECT, SENTRY_AUTH_TOKEN   (só no build da Vercel: envio d
 - **Vercel: se o Framework Preset não for detectado como Next.js**, o deploy fica "Ready" mas toda rota retorna 404 de plataforma, com zero log de runtime — confira `Settings → General → Framework Preset` antes de suspeitar de bug da plataforma.
 - **Ordem de deploy com mudança de schema**: rode `npx drizzle-kit push` **antes** de dar push no código — todo push na `main` dispara deploy na Vercel, e a home quebra se consultar uma tabela que ainda não existe.
 - **Nome da escola ≠ UO**: o sync liga cada Chromebook pela `org_unit_path`, nunca pelo nome. Corrigir o nome é seguro; mudar a UO exige trocar `org_unit_path` no mesmo dia em que a UO for renomeada no Admin Console, senão os aparelhos saem da escola na sincronização seguinte. Ex.: em 23/11/2026 o nome da escola id 16 virou "EMEF General Antônio de Souza **Netto**", mas a UO continua `.../Souza Neto`.
+- **Quebra de linha CRLF**: no Windows, os arquivos do repositório vêm com CRLF (`core.autocrlf`). Um script `node -e` que procura texto com `\n` não acha nada; normalize antes ou use a ferramenta de edição. O `sed`/`cat -A` do Git Bash esconde o `\r`.
+- **Testar server actions fora do Next**: empacotar com o esbuild (como o compilado), trocando `@/lib/usuario`, `next/cache`, `@/lib/drive` e `@/lib/gmail` por stubs num plugin `onResolve`, e rodar com `node --env-file=.env.local` contra o banco `dev`. Assim foi testado o fluxo da manutenção em 03/12/2026 (o Vitest com config fora do projeto falhou com "failed to find the runner").
 - **CEIA**: a tabela `escolas` guarda o nome completo (`CEIA Nordeste - Centro de Educação Inclusiva e Acessibilidade`), não a forma curta — já corrigido, mas vale lembrar se aparecer alguma fonte de dado nova usando o nome curto.
 
 ## Pendências / próximos passos possíveis

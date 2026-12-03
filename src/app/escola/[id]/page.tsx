@@ -15,6 +15,8 @@ import {
 import { CATEGORIAS_COM_TELAS, descreverAlteracoes, formatarData } from "@/lib/telas";
 import { codigoRelatorio, hojeBrasilia } from "@/lib/relatorio";
 import { temStatusConferencia } from "@/lib/conferencia";
+import { itensAbertos } from "@/lib/manutencao-dados";
+import { formatarDataHora } from "@/lib/manutencao";
 import AtualizarConsole from "../../components/AtualizarConsole";
 import SeletorConferencia from "../../components/SeletorConferencia";
 import PainelRelatorio from "../../components/PainelRelatorio";
@@ -218,6 +220,20 @@ export default async function PaginaEscola({
   }
 
   const imeisDuplicados = imeisDuplicadosRaw.rows.map((r) => r.imei);
+
+  // aparelhos desta escola que estão com a UTIN: status travado, com a origem ao lado
+  const naManutencao = new Map(
+    (await itensAbertos({ escolaId })).map((i) => [
+      `${i.tipo}-${i.aparelhoId}`,
+      [
+        `desde ${formatarDataHora(i.entradaEm).slice(0, 10)}`,
+        i.codigoEntrada,
+        i.aguardandoTela ? "aguardando tela" : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ]),
+  );
   const anoAtual = Number(hojeBrasilia().slice(0, 4));
 
   const conferidosChromebooks = listaChromebooks.filter((c) => c.status).length;
@@ -230,6 +246,7 @@ export default async function PaginaEscola({
     notes: c.notes,
     status: c.status,
     atualizadoEm: c.statusAtualizadoEm ? fmt.format(c.statusAtualizadoEm) : null,
+    manutencao: naManutencao.get(`chromebook-${c.id}`) ?? null,
   }));
 
   const itensTablets = listaTablets.map((t) => ({
@@ -239,6 +256,7 @@ export default async function PaginaEscola({
     status: t.status,
     observacoes: t.observacoes,
     atualizadoEm: t.statusAtualizadoEm ? fmt.format(t.statusAtualizadoEm) : null,
+    manutencao: naManutencao.get(`tablet-${t.id}`) ?? null,
   }));
 
   const abas: Aba[] = [];

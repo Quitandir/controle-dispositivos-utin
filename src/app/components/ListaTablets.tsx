@@ -20,6 +20,7 @@ export type ItemTablet = {
   status: string | null;
   observacoes: string | null;
   atualizadoEm: string | null;
+  manutencao: string | null; // com a UTIN: "desde 02/12/2026 · MAN-2026-0001"
 };
 
 export default function ListaTablets({
@@ -120,7 +121,7 @@ export default function ListaTablets({
               {/* Até telas médias: status e, embaixo, observações + botão de transferir lado a lado.
                   Em telas grandes (lg:contents), cada um vira uma coluna, e o botão vai para a última. */}
               <div className="flex flex-col gap-2 lg:contents">
-                <SeletorStatus tipo="tablet" id={t.id} statusInicial={t.status} />
+                <SeletorStatus tipo="tablet" id={t.id} statusInicial={t.status} manutencao={t.manutencao} />
                 <div className="flex items-start gap-2 lg:contents">
                   <div className="min-w-0 flex-1 pt-2.5 lg:pt-0">
                     <CampoObservacoes tabletId={t.id} historico={t.observacoes} />

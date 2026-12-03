@@ -1,4 +1,5 @@
-import { pgTable, serial, text, timestamp, integer, date, jsonb, unique } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgTable, serial, text, timestamp, integer, date, jsonb, unique, boolean, uniqueIndex } from "drizzle-orm/pg-core";
 import type { RetratoVisita } from "../lib/relatorio";
 
 export const escolas = pgTable("escolas", {
@@ -149,3 +150,53 @@ export const usuariosAutorizados = pgTable("usuarios_autorizados", {
   nome: text("nome"),
   criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------
+// Manutenção na UTIN: entrada e saída de Chromebooks e tablets, com assinatura de quem
+// entregou ou retirou. Cada evento é de uma escola (a escola em que os aparelhos estão
+// registrados, que recebe o comprovante). Um aparelho em manutenção fica com o status
+// recolhido ("Com a UTIN"), que só muda pela saída.
+export const manutencaoEventos = pgTable(
+  "manutencao_eventos",
+  {
+    id: serial("id").primaryKey(),
+    tipo: text("tipo").notNull(), // entrada | saida
+    origem: text("origem").notNull().default("app"), // app | migracao (aparelhos que já estavam com a UTIN)
+    escolaId: integer("escola_id").notNull().references(() => escolas.id),
+    ano: integer("ano"), // MAN-2026-0001: sequência única por ano, entradas e saídas juntas
+    numero: integer("numero"), // null na migração, que não tem comprovante
+    pessoaNome: text("pessoa_nome"), // quem entregou (entrada) ou retirou (saída)
+    pessoaMatricula: text("pessoa_matricula"),
+    assinatura: text("assinatura"), // PNG em data URL, desenhada no tablet
+    registradoPor: text("registrado_por").notNull(), // e-mail de quem do time registrou
+    registradoPorNome: text("registrado_por_nome").notNull(),
+    registradoEm: timestamp("registrado_em", { withTimezone: true }).notNull().defaultNow(),
+    driveFileId: text("drive_file_id"),
+    driveUrl: text("drive_url"),
+    enviadoPara: text("enviado_para"),
+    enviadoEm: timestamp("enviado_em", { withTimezone: true }),
+  },
+  (t) => [unique().on(t.ano, t.numero)],
+);
+
+export const manutencaoItens = pgTable(
+  "manutencao_itens",
+  {
+    id: serial("id").primaryKey(),
+    tipo: text("tipo").notNull(), // chromebook | tablet
+    chromebookId: integer("chromebook_id").references(() => chromebooks.id),
+    tabletId: integer("tablet_id").references(() => tablets.id),
+    entradaId: integer("entrada_id").notNull().references(() => manutencaoEventos.id),
+    saidaId: integer("saida_id").references(() => manutencaoEventos.id), // null = ainda com a UTIN
+    descricao: text("descricao"),
+    statusAnterior: text("status_anterior"), // status de conferência antes da entrada (só registro)
+    aguardandoTela: boolean("aguardando_tela").notNull().default(false),
+    aguardandoTelaEm: timestamp("aguardando_tela_em", { withTimezone: true }),
+    aguardandoTelaPor: text("aguardando_tela_por"),
+  },
+  // um aparelho não pode estar em duas manutenções abertas
+  (t) => [
+    uniqueIndex("manutencao_itens_chromebook_aberto").on(t.chromebookId).where(sql`saida_id is null`),
+    uniqueIndex("manutencao_itens_tablet_aberto").on(t.tabletId).where(sql`saida_id is null`),
+  ],
+);

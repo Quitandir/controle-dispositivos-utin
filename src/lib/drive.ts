@@ -14,10 +14,18 @@ function getDrive() {
 
 const PASTA_MIME = "application/vnd.google-apps.folder";
 
-// Pasta do ano dentro de "Relatórios de visitas" — criada se ainda não existir.
-async function pastaDoAno(ano: number): Promise<string> {
-  const raiz = process.env.DRIVE_PASTA_RELATORIOS_ID;
-  if (!raiz) throw new Error("DRIVE_PASTA_RELATORIOS_ID não configurada");
+// Pastas-raiz no Drive compartilhado, por variável de ambiente (produção e prévia usam pastas
+// diferentes). Os PDFs ficam numa subpasta por ano.
+const PASTAS = {
+  relatorios: "DRIVE_PASTA_RELATORIOS_ID", // "Relatórios de visitas"
+  manutencao: "DRIVE_PASTA_MANUTENCAO_ID", // "Comprovantes de manutenção"
+} as const;
+export type PastaDrive = keyof typeof PASTAS;
+
+// Pasta do ano dentro da pasta-raiz — criada se ainda não existir.
+async function pastaDoAno(ano: number, qual: PastaDrive): Promise<string> {
+  const raiz = process.env[PASTAS[qual]];
+  if (!raiz) throw new Error(`${PASTAS[qual]} não configurada`);
   const drive = getDrive();
 
   const busca = await drive.files.list({
@@ -38,9 +46,9 @@ async function pastaDoAno(ano: number): Promise<string> {
   return criada.data.id!;
 }
 
-export async function salvarPdfNoDrive(nome: string, conteudo: Buffer, ano: number) {
+export async function salvarPdfNoDrive(nome: string, conteudo: Buffer, ano: number, qual: PastaDrive = "relatorios") {
   const drive = getDrive();
-  const pasta = await pastaDoAno(ano);
+  const pasta = await pastaDoAno(ano, qual);
   const res = await drive.files.create({
     requestBody: { name: nome, parents: [pasta], mimeType: "application/pdf" },
     media: { mimeType: "application/pdf", body: Readable.from(conteudo) },

@@ -13,6 +13,7 @@ export type RetratoVisita = {
     status: string;
     ultimoSyncGoogle: string | null; // ISO
     ultimoUsuario: string | null;
+    aguardandoTela?: boolean; // com a UTIN esperando a escola comprar a tela (desde 12/2026)
   }[];
   tablets: { patrimonio: string; imei: string | null; status: string }[];
   telas: {
