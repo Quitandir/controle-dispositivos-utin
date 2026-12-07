@@ -82,6 +82,7 @@ controle-dispositivos/
         │   ├── ObservacoesVisita.tsx   (aba "Observações": texto da visita que entra no relatório)
         │   ├── AbasDispositivos.tsx    (abas genéricas da página da escola)
         │   ├── PainelRelatorio.tsx     (gerar relatório, abrir no Drive, enviar à escola)
+        │   ├── VoltarAoTopo.tsx        (botão redondo fixo no canto de baixo; no layout, vale para todas as páginas)
         │   └── manutencao/             (NavManutencao, ListaManutencao, FormularioEntrada, FormularioSaida,
         │                                DadosPessoa, CampoAssinatura (canvas), ResultadoComprovantes, BotaoReenviar)
         ├── entrar/page.tsx         (tela de login customizada)
