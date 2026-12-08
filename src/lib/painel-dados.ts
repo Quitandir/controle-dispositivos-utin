@@ -1,12 +1,13 @@
-import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { chromebookNaConferencia } from "@/db/filtros";
 import { db } from "@/db/index";
 import { chromebooks, escolas } from "@/db/schema";
-import { CATEGORIA_EXTRAVIADOS } from "./grupos-escolas";
 import { LIMITE_DIAS_SEM_USO, dataBrasilia, diasSemUso } from "./painel";
 
 // "Uso" = a última sincronização do aparelho com o Google (lastSync do Admin SDK, gravado pelo sync
 // diário). Ela só acontece com o Chromebook ligado e conectado à internet.
+// O painel vale só para os Chromebooks das EMEFs (escola atual, pela UO de hoje).
+const daEmef = () => eq(escolas.categoria, "EMEF");
 
 export type ChromebookParado = {
   id: number;
@@ -15,7 +16,6 @@ export type ChromebookParado = {
   modelo: string | null;
   escolaId: number;
   escola: string;
-  categoria: string | null;
   ultimoUso: Date | null; // null: nunca sincronizou
   dias: number | null; // sem contar janeiro; null quando nunca sincronizou
 };
@@ -30,7 +30,6 @@ export async function chromebooksParados(): Promise<ChromebookParado[]> {
       modelo: chromebooks.model,
       escolaId: escolas.id,
       escola: escolas.nome,
-      categoria: escolas.categoria,
       ultimoUso: chromebooks.ultimoSyncGoogle,
     })
     .from(chromebooks)
@@ -39,7 +38,7 @@ export async function chromebooksParados(): Promise<ChromebookParado[]> {
       and(
         eq(chromebooks.status, "localizado"),
         chromebookNaConferencia(),
-        ne(escolas.categoria, CATEGORIA_EXTRAVIADOS),
+        daEmef(),
         // pré-filtro no banco pelos dias corridos (descontar janeiro só diminui a conta);
         // a regra exata vem depois, em diasSemUso
         or(
@@ -60,10 +59,8 @@ export type NaoLocalizadoLigado = {
   patrimonio: string | null;
   serie: string | null;
   modelo: string | null;
-  escolaId: number | null; // escola atual (pela UO de hoje)
-  escola: string | null;
-  categoria: string | null;
-  orgUnitPath: string | null;
+  escolaId: number;
+  escola: string;
   marcadoEm: Date;
   marcadoPor: string | null;
   ultimoUso: Date;
@@ -71,7 +68,7 @@ export type NaoLocalizadoLigado = {
 };
 
 // Marcados como não localizados que sincronizaram com o Google depois da marcação: estão ligados
-// em algum lugar. A escola é a de hoje (o aparelho pode ter mudado de UO depois da visita).
+// em algum lugar.
 export async function naoLocalizadosLigados(): Promise<NaoLocalizadoLigado[]> {
   const linhas = await db
     .select({
@@ -79,21 +76,20 @@ export async function naoLocalizadosLigados(): Promise<NaoLocalizadoLigado[]> {
       patrimonio: chromebooks.assetId,
       serie: chromebooks.serialNumber,
       modelo: chromebooks.model,
-      escolaId: chromebooks.escolaId,
+      escolaId: escolas.id,
       escola: escolas.nome,
-      categoria: escolas.categoria,
-      orgUnitPath: chromebooks.orgUnitPath,
       marcadoEm: chromebooks.statusAtualizadoEm,
       marcadoPor: chromebooks.statusAtualizadoPor,
       ultimoUso: chromebooks.ultimoSyncGoogle,
       ultimoUsuario: chromebooks.ultimoUsuario,
     })
     .from(chromebooks)
-    .leftJoin(escolas, eq(escolas.id, chromebooks.escolaId))
+    .innerJoin(escolas, eq(escolas.id, chromebooks.escolaId))
     .where(
       and(
         eq(chromebooks.status, "nao_localizado"),
         chromebookNaConferencia(),
+        daEmef(),
         isNotNull(chromebooks.statusAtualizadoEm),
         sql`${chromebooks.ultimoSyncGoogle} > ${chromebooks.statusAtualizadoEm}`,
       ),
