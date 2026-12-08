@@ -17,7 +17,7 @@ export default async function header() {
             <span className="h-2 w-2 rounded-full bg-terracotta" />
             UTIN · Secretaria Municipal da Educação de Canoas
           </div>
-          {/* as duas áreas do sistema: conferência anual nas escolas e manutenção na UTIN */}
+          {/* as áreas do sistema: conferência anual nas escolas, manutenção na UTIN e painel de uso */}
           <nav className="flex gap-1 text-sm font-semibold">
             <Link href="/" className="flex min-h-11 items-center rounded-full px-3 text-teal-deep hover:bg-paper-deep">
               Conferência
@@ -27,6 +27,9 @@ export default async function header() {
               className="flex min-h-11 items-center rounded-full px-3 text-teal-deep hover:bg-paper-deep"
             >
               Manutenção
+            </Link>
+            <Link href="/painel" className="flex min-h-11 items-center rounded-full px-3 text-teal-deep hover:bg-paper-deep">
+              Painel
             </Link>
           </nav>
         </div>
