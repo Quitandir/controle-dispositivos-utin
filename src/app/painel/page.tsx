@@ -76,7 +76,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           <section className="mt-6">
             <p className="text-sm text-ink-soft">
               Marcados como não localizados na conferência, mas que se conectaram ao Google depois disso: estão em
-              uso em algum lugar. O último usuário é a melhor pista para encontrá-los.
+              uso em algum lugar. Para saber quem fez login, veja os eventos do dispositivo no Admin Console.
             </p>
             <TabelaPainel
               colunas={[
@@ -84,7 +84,6 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                 { titulo: "Escola" },
                 { titulo: "Marcado não localizado" },
                 { titulo: "Ligado por último" },
-                { titulo: "Último usuário" },
               ]}
               linhas={[...ligados]
                 .sort((a, b) => b.ultimoUso.getTime() - a.ultimoUso.getTime())
@@ -97,7 +96,6 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                       { texto: c.escola },
                       { texto: fmtData.format(c.marcadoEm), sub: c.marcadoPor },
                       { texto: fmtDataHora.format(c.ultimoUso) },
-                      { texto: c.ultimoUsuario ?? "—" },
                     ],
                   }),
                 )}

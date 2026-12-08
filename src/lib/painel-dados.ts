@@ -64,8 +64,9 @@ export type NaoLocalizadoLigado = {
   marcadoEm: Date;
   marcadoPor: string | null;
   ultimoUso: Date;
-  ultimoUsuario: string | null; // e-mail do último usuário (o PDF do relatório já leva à escola)
 };
+// Sem o último usuário de propósito: o recentUsers do Admin SDK às vezes guarda um usuário anterior
+// e o lastSync avança sem ele. Quem fez login de fato só aparece nos eventos do dispositivo no Console.
 
 // Marcados como não localizados que sincronizaram com o Google depois da marcação: estão ligados
 // em algum lugar.
@@ -81,7 +82,6 @@ export async function naoLocalizadosLigados(): Promise<NaoLocalizadoLigado[]> {
       marcadoEm: chromebooks.statusAtualizadoEm,
       marcadoPor: chromebooks.statusAtualizadoPor,
       ultimoUso: chromebooks.ultimoSyncGoogle,
-      ultimoUsuario: chromebooks.ultimoUsuario,
     })
     .from(chromebooks)
     .innerJoin(escolas, eq(escolas.id, chromebooks.escolaId))
