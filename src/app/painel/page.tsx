@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { chromebooks } from "@/db/schema";
 import { LIMITE_DIAS_SEM_USO } from "@/lib/painel";
+import { rotuloStatus } from "@/lib/relatorio";
 import { chromebooksParados, naoLocalizadosLigados } from "@/lib/painel-dados";
 import Header from "../components/Header";
 import TabelaPainel, { type LinhaPainel } from "../components/TabelaPainel";
@@ -105,13 +106,15 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         ) : (
           <section className="mt-6">
             <p className="text-sm text-ink-soft">
-              Encontrados na conferência, mas sem ligar há mais de {LIMITE_DIAS_SEM_USO} dias. Os dias de janeiro
-              (férias) não entram na conta.
+              Chromebooks sem ligar há mais de {LIMITE_DIAS_SEM_USO} dias, com o status registrado na conferência.
+              Os dias de janeiro (férias) não entram na conta. Para ver um status só, digite-o na busca (ex.: “Com a
+              UTIN”).
             </p>
             <TabelaPainel
               colunas={[
                 { titulo: "Patrimônio" },
                 { titulo: "Escola" },
+                { titulo: "Status" },
                 { titulo: "Último uso" },
                 { titulo: "Dias sem uso", direita: true },
               ]}
@@ -125,12 +128,16 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                     celulas: [
                       { texto: identificacao(c.patrimonio, c.serie), sub: c.modelo },
                       { texto: c.escola },
+                      {
+                        texto: c.status ? rotuloStatus("chromebook", c.status) : "Não conferido",
+                        sub: c.aguardandoTela ? "aguardando tela" : null,
+                      },
                       { texto: c.ultimoUso ? fmtData.format(c.ultimoUso) : "Nunca ligou" },
                       { texto: c.dias === null ? "—" : String(c.dias) },
                     ],
                   }),
                 )}
-              vazio={`Nenhum Chromebook localizado está sem uso há mais de ${LIMITE_DIAS_SEM_USO} dias.`}
+              vazio={`Nenhum Chromebook está sem uso há mais de ${LIMITE_DIAS_SEM_USO} dias.`}
             />
           </section>
         )}

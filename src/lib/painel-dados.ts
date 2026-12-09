@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { chromebookNaConferencia } from "@/db/filtros";
 import { db } from "@/db/index";
-import { chromebooks, escolas } from "@/db/schema";
+import { chromebooks, escolas, manutencaoItens } from "@/db/schema";
 import { LIMITE_DIAS_SEM_USO, dataBrasilia, diasSemUso } from "./painel";
 
 // "Uso" = a última sincronização do aparelho com o Google (lastSync do Admin SDK, gravado pelo sync
@@ -16,11 +16,14 @@ export type ChromebookParado = {
   modelo: string | null;
   escolaId: number;
   escola: string;
+  status: string | null; // status da conferência no sistema; null = não conferido
+  aguardandoTela: boolean; // com a UTIN, esperando a escola comprar a tela
   ultimoUso: Date | null; // null: nunca sincronizou
   dias: number | null; // sem contar janeiro; null quando nunca sincronizou
 };
 
-// Localizados na conferência e sem uso há mais de LIMITE_DIAS_SEM_USO dias (sem contar janeiro).
+// Sem uso há mais de LIMITE_DIAS_SEM_USO dias (sem contar janeiro), em qualquer status da
+// conferência — o status vai numa coluna (localizado, não localizado, com a UTIN, não conferido).
 export async function chromebooksParados(): Promise<ChromebookParado[]> {
   const linhas = await db
     .select({
@@ -30,13 +33,19 @@ export async function chromebooksParados(): Promise<ChromebookParado[]> {
       modelo: chromebooks.model,
       escolaId: escolas.id,
       escola: escolas.nome,
+      status: chromebooks.status,
+      aguardandoTela: sql<boolean>`coalesce(${manutencaoItens.aguardandoTela}, false)`,
       ultimoUso: chromebooks.ultimoSyncGoogle,
     })
     .from(chromebooks)
     .innerJoin(escolas, eq(escolas.id, chromebooks.escolaId))
+    // item aberto na manutenção (no máximo um por aparelho: índice único parcial)
+    .leftJoin(
+      manutencaoItens,
+      and(eq(manutencaoItens.chromebookId, chromebooks.id), isNull(manutencaoItens.saidaId)),
+    )
     .where(
       and(
-        eq(chromebooks.status, "localizado"),
         chromebookNaConferencia(),
         daEmef(),
         // pré-filtro no banco pelos dias corridos (descontar janeiro só diminui a conta);
