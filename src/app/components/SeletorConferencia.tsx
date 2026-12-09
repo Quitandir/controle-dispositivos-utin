@@ -3,6 +3,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import { alterarStatusConferencia } from "@/app/escola/[id]/actions";
 import { COR_CONFERENCIA, STATUS_CONFERENCIA, statusConferenciaDe } from "@/lib/conferencia";
+import { registrarFalhaAoSalvar } from "@/lib/falha-ao-salvar";
 
 // Andamento da conferência da escola, marcado à mão. "Finalizado" só fica disponível depois
 // de o relatório deste ano ser enviado à escola (o servidor confere de novo).
@@ -30,12 +31,19 @@ export default function SeletorConferencia({
     setValor(statusConferenciaDe(novo));
     setErro(null);
     iniciar(async () => {
-      const r = await alterarStatusConferencia(escolaId, novo);
-      if (r.ok) {
-        setAlteracao(`${r.emFmt} por ${r.por}`);
-      } else {
+      try {
+        const r = await alterarStatusConferencia(escolaId, novo);
+        if (r.ok) {
+          setAlteracao(`${r.emFmt} por ${r.por}`);
+        } else {
+          setValor(anterior);
+          setErro(r.erro);
+        }
+      } catch (e) {
+        // a action já devolve { ok: false } nos erros dela; aqui chega o que nem chegou a ela
+        // (queda de conexão). Sem o catch, o erro derrubava a página inteira.
         setValor(anterior);
-        setErro(r.erro);
+        setErro(registrarFalhaAoSalvar(e, "status_conferencia", { escolaId, de: anterior, para: novo }));
       }
     });
   }
@@ -66,7 +74,11 @@ export default function SeletorConferencia({
         <p className="basis-full font-mono text-[0.7rem] text-ink-soft">
           {pendente ? "Salvando…" : alteracao ? `Status alterado em ${alteracao}` : "Status ainda não alterado"}
         </p>
-        {erro && <p className="basis-full text-xs font-semibold text-terracotta">{erro}</p>}
+        {erro && (
+          <p role="alert" className="basis-full text-xs font-semibold text-terracotta">
+            {erro}
+          </p>
+        )}
       </div>
     </div>
   );

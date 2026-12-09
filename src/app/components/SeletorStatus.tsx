@@ -8,6 +8,7 @@ import {
   reverterLocalizadoTablet,
 } from "@/app/escola/[id]/actions";
 import Link from "next/link";
+import { registrarFalhaAoSalvar } from "@/lib/falha-ao-salvar";
 import { STATUS_COM_A_UTIN, STATUS_OPCOES, STATUS_OPCOES_TABLET } from "@/lib/status";
 
 const COR: Record<string, string> = {
@@ -40,30 +41,30 @@ export default function SeletorStatus({
 }) {
   const { opcoes, atualizar, reverter } = ACOES[tipo];
   const [valor, setValor] = useState(statusInicial ?? "");
-  const [erro, setErro] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
   const [pendente, iniciar] = useTransition();
 
   function aoMudar(novo: string) {
     const anterior = valor;
     setValor(novo);
-    setErro(false);
+    setErro(null);
     iniciar(async () => {
       try {
         await atualizar(id, novo);
-      } catch {
+      } catch (e) {
         setValor(anterior);
-        setErro(true);
+        setErro(registrarFalhaAoSalvar(e, "status", { tipo, id, de: anterior || null, para: novo }));
       }
     });
   }
 
   function aoDesmarcar() {
-    setErro(false);
+    setErro(null);
     iniciar(async () => {
       try {
         setValor((await reverter(id)) ?? "");
-      } catch {
-        setErro(true);
+      } catch (e) {
+        setErro(registrarFalhaAoSalvar(e, "reverter_localizado", { tipo, id }));
       }
     });
   }
@@ -118,8 +119,8 @@ export default function SeletorStatus({
       )}
       {pendente && <p className="mt-1 font-mono text-xs text-ink-soft">salvando…</p>}
       {erro && (
-        <p className="mt-1 text-xs font-semibold text-terracotta">
-          Não foi possível salvar. Tente de novo.
+        <p role="alert" className="mt-1 text-xs font-semibold text-terracotta">
+          {erro}
         </p>
       )}
     </div>
