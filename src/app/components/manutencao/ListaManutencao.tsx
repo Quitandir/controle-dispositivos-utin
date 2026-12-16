@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { marcarAguardandoTela } from "@/app/manutencao/actions";
+import IdentificarItem from "./IdentificarItem";
 
 export type LinhaManutencao = {
   id: number;
@@ -19,13 +20,22 @@ export type LinhaManutencao = {
   escolaNome: string;
   escolaHref: string | null;
   href: string | null; // o aparelho na lista da escola
+  semIdentificacao: boolean; // entrou sem patrimônio: escola = a de quem entregou; não pode sair
+  codigoProvisorio: string | null; // "SI-0007"
 };
 
 const FILTROS = [
   { valor: "todos", rotulo: "Todos" },
   { valor: "tela", rotulo: "Aguardando tela" },
   { valor: "outros", rotulo: "Outras manutenções" },
+  { valor: "sem", rotulo: "Sem identificação" },
 ] as const;
+
+function passaNoFiltro(l: LinhaManutencao, filtro: (typeof FILTROS)[number]["valor"]) {
+  if (filtro === "todos") return true;
+  if (filtro === "sem") return l.semIdentificacao;
+  return (filtro === "tela") === l.aguardandoTela;
+}
 
 function MarcaTela({ id, inicial }: { id: number; inicial: boolean }) {
   const [valor, setValor] = useState(inicial);
@@ -72,9 +82,11 @@ export default function ListaManutencao({ linhas }: { linhas: LinhaManutencao[] 
   const grupos = useMemo(() => {
     const filtradas = linhas.filter(
       (l) =>
-        (filtro === "todos" || (filtro === "tela") === l.aguardandoTela) &&
+        passaNoFiltro(l, filtro) &&
         (!termo ||
-          [l.patrimonio, l.identificacao, l.escolaNome].some((v) => (v ?? "").toLowerCase().includes(termo))),
+          [l.patrimonio, l.identificacao, l.escolaNome, l.codigoProvisorio, l.detalhe].some((v) =>
+            (v ?? "").toLowerCase().includes(termo),
+          )),
     );
     const mapa = new Map<string, LinhaManutencao[]>();
     for (const l of filtradas) mapa.set(l.escolaNome, [...(mapa.get(l.escolaNome) ?? []), l]);
@@ -131,7 +143,7 @@ export default function ListaManutencao({ linhas }: { linhas: LinhaManutencao[] 
                 )}{" "}
                 <span className="font-mono text-xs font-normal text-ink-soft">· {lista.length}</span>
               </h2>
-              {lista[0].escolaId !== null && (
+              {lista[0].escolaId !== null && lista.some((l) => !l.semIdentificacao) && (
                 <Link
                   href={`/manutencao/saida?escola=${lista[0].escolaId}`}
                   className="text-sm font-semibold text-teal-deep hover:underline"
@@ -144,7 +156,9 @@ export default function ListaManutencao({ linhas }: { linhas: LinhaManutencao[] 
               {lista.map((l) => (
                 <li
                   key={l.id}
-                  className="flex flex-col gap-2 rounded-2xl border border-line bg-white p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
+                  className={`flex flex-col gap-2 rounded-2xl border bg-white p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4 ${
+                    l.semIdentificacao ? "border-amber" : "border-line"
+                  }`}
                 >
                   <div className="min-w-0">
                     <p className="font-mono text-base font-medium">
@@ -163,8 +177,16 @@ export default function ListaManutencao({ linhas }: { linhas: LinhaManutencao[] 
                       {" · "}
                       {l.codigoEntrada ?? "entrada anterior ao sistema"}
                     </p>
+                    {l.semIdentificacao && (
+                      <p className="text-xs font-semibold text-ink">
+                        Sem identificação: escola de quem entregou. Identifique para poder registrar a saída.
+                      </p>
+                    )}
                   </div>
-                  {l.tipo === "chromebook" && <MarcaTela id={l.id} inicial={l.aguardandoTela} />}
+                  <div className="flex flex-col gap-2 sm:items-end">
+                    {l.semIdentificacao && <IdentificarItem itemId={l.id} tipo={l.tipo} />}
+                    {l.tipo === "chromebook" && <MarcaTela id={l.id} inicial={l.aguardandoTela} />}
+                  </div>
                 </li>
               ))}
             </ul>

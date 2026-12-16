@@ -193,6 +193,10 @@ export const manutencaoItens = pgTable(
     aguardandoTela: boolean("aguardando_tela").notNull().default(false),
     aguardandoTelaEm: timestamp("aguardando_tela_em", { withTimezone: true }),
     aguardandoTelaPor: text("aguardando_tela_por"),
+    // Aparelho que entrou sem identificação (sem Chromebook nem tablet ligado: código provisório
+    // SI-<id>). Depois do reparo, o time liga ao patrimônio; estes campos guardam quando e quem.
+    identificadoEm: timestamp("identificado_em", { withTimezone: true }),
+    identificadoPor: text("identificado_por"),
   },
   // um aparelho não pode estar em duas manutenções abertas
   (t) => [

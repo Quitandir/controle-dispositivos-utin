@@ -32,8 +32,16 @@ export function gerarPdfComprovante(d: DadosComprovante): Promise<Buffer> {
     // o nº de série dos Chromebooks tem até 22 caracteres sem espaço: a coluna precisa caber inteira
     { titulo: "#", largura: "4%", valor: (_, n) => String(n + 1) },
     { titulo: "Tipo", largura: "11%", valor: (i) => (i.tipo === "chromebook" ? "Chromebook" : "Tablet") },
-    { titulo: "Patrimônio", largura: "10%", valor: (i) => i.patrimonio ?? "sem patrimônio" },
-    { titulo: "Nº de série / IMEI", largura: "23%", valor: (i) => i.identificacao ?? "—" },
+    {
+      titulo: "Patrimônio",
+      largura: "10%",
+      valor: (i) => (i.provisorio ? "sem identificação" : (i.patrimonio ?? "sem patrimônio")),
+    },
+    {
+      titulo: "Nº de série / IMEI",
+      largura: "23%",
+      valor: (i) => (i.provisorio ? `código provisório ${i.provisorio}` : (i.identificacao ?? "—")),
+    },
     { titulo: "Modelo", largura: entrada ? "20%" : "17%", valor: (i) => i.modelo ?? "—" },
     ...(entrada ? [] : [{ titulo: "Entrada", largura: "10%", valor: (i: Item) => (i.entradaEm ? formatarDataHora(i.entradaEm).slice(0, 10) : "—") }]),
     {

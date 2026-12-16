@@ -1,7 +1,7 @@
 import { desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { chromebooks, escolas, manutencaoEventos, manutencaoItens, tablets } from "@/db/schema";
-import { codigoComprovante, formatarDataHora, ROTULO_EVENTO, type TipoEvento } from "@/lib/manutencao";
+import { codigoComprovante, codigoProvisorio, formatarDataHora, ROTULO_EVENTO, type TipoEvento } from "@/lib/manutencao";
 import Header from "../../components/Header";
 import NavManutencao from "../../components/manutencao/NavManutencao";
 import BotaoReenviar from "../../components/manutencao/BotaoReenviar";
@@ -45,7 +45,12 @@ export default async function PaginaHistorico({ searchParams }: { searchParams: 
   const itens = ids.length
     ? await db
         .select({
+          id: manutencaoItens.id,
           tipo: manutencaoItens.tipo,
+          chromebookId: manutencaoItens.chromebookId,
+          tabletId: manutencaoItens.tabletId,
+          identificadoEm: manutencaoItens.identificadoEm,
+          identificadoPor: manutencaoItens.identificadoPor,
           entradaId: manutencaoItens.entradaId,
           saidaId: manutencaoItens.saidaId,
           descricao: manutencaoItens.descricao,
@@ -63,13 +68,28 @@ export default async function PaginaHistorico({ searchParams }: { searchParams: 
   const linhas = eventos.map((e) => {
     const doEvento = itens
       .filter((i) => (e.tipo === "entrada" ? i.entradaId : i.saidaId) === e.id)
-      .map((i) => ({
-        rotulo: `${i.tipo === "chromebook" ? "Chromebook" : "Tablet"} ${
+      .map((i) => {
+        const tipo = i.tipo === "chromebook" ? "Chromebook" : "Tablet";
+        const aparelho = `${tipo} ${
           (i.tipo === "chromebook" ? i.cbPatrimonio : i.tbPatrimonio) ?? `nº de série ${i.cbSerie ?? "—"}`
-        }`,
-        descricao: i.descricao,
-        busca: [i.cbPatrimonio, i.cbSerie, i.tbPatrimonio].filter(Boolean).join(" "),
-      }));
+        }`;
+        const semId = i.chromebookId === null && i.tabletId === null;
+        const provisorio = semId || i.identificadoEm ? codigoProvisorio(i.id) : null;
+        // na entrada, quem chegou sem identificação aparece assim (e com quem virou, se já identificado)
+        const rotulo =
+          e.tipo === "entrada" && provisorio
+            ? `${tipo} sem identificação (${provisorio})${
+                semId
+                  ? ""
+                  : ` → identificado como ${aparelho.replace(`${tipo} `, "")} em ${formatarDataHora(i.identificadoEm!).slice(0, 10)} por ${i.identificadoPor}`
+              }`
+            : aparelho;
+        return {
+          rotulo,
+          descricao: i.descricao,
+          busca: [i.cbPatrimonio, i.cbSerie, i.tbPatrimonio, provisorio].filter(Boolean).join(" "),
+        };
+      });
     const codigo = e.ano && e.numero ? codigoComprovante(e.ano, e.numero) : null;
     return { ...e, codigo, itens: doEvento };
   });

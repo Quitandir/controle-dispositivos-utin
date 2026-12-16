@@ -8,6 +8,7 @@ import { enviarEmail } from "./gmail";
 import {
   assuntoEmailComprovante,
   codigoComprovante,
+  codigoProvisorio,
   diasDesde,
   formatarDataHora,
   htmlEmailComprovante,
@@ -23,6 +24,10 @@ import type { UsuarioSessao } from "./usuario";
 export const EMAIL_TIME = "time.google@canoasedu.rs.gov.br";
 
 const entrada = alias(manutencaoEventos, "entrada");
+
+// Item sem Chromebook nem tablet ligado: entrou sem identificação e ainda não foi identificado.
+export const semAparelho = (i: { chromebookId: number | null; tabletId: number | null }) =>
+  i.chromebookId === null && i.tabletId === null;
 
 async function carregarComprovante(eventoId: number) {
   const [linha] = await db
@@ -65,14 +70,21 @@ async function carregarComprovante(eventoId: number) {
     responsavelEmail: evento.registradoPor,
     itens: itens.map((i) => {
       const chromebook = i.item.tipo === "chromebook";
+      // Na entrada, o aparelho que chegou sem identificação continua assim no comprovante, mesmo
+      // que já tenha sido identificado depois (um reenvio sai igual ao PDF do Drive).
+      const provisorio =
+        evento.tipo === "entrada" && (i.item.identificadoEm !== null || semAparelho(i.item))
+          ? codigoProvisorio(i.item.id)
+          : null;
       return {
         tipo: i.item.tipo as TipoAparelho,
-        patrimonio: chromebook ? i.cbPatrimonio : i.tbPatrimonio,
-        identificacao: chromebook ? i.cbSerie : i.tbImei,
-        modelo: chromebook ? i.cbModelo : null,
+        patrimonio: provisorio ? null : chromebook ? i.cbPatrimonio : i.tbPatrimonio,
+        identificacao: provisorio ? null : chromebook ? i.cbSerie : i.tbImei,
+        modelo: provisorio ? null : chromebook ? i.cbModelo : null,
         descricao: i.item.descricao,
         aguardandoTela: i.item.aguardandoTela,
         entradaEm: evento.tipo === "saida" ? i.entradaEm.toISOString() : null,
+        provisorio,
       };
     }),
   };
@@ -137,6 +149,8 @@ export async function itensAbertos(filtro?: { escolaId?: number }) {
       entradaAno: entrada.ano,
       entradaNumero: entrada.numero,
       entradaOrigem: entrada.origem,
+      entradaEscolaId: entrada.escolaId,
+      identificadoEm: manutencaoItens.identificadoEm,
       cbPatrimonio: chromebooks.assetId,
       cbSerie: chromebooks.serialNumber,
       cbModelo: chromebooks.model,
@@ -161,14 +175,19 @@ export async function itensAbertos(filtro?: { escolaId?: number }) {
 
   return linhas.map((l) => {
       const chromebook = l.tipo === "chromebook";
+      const semIdentificacao = semAparelho(l);
       return {
         id: l.id,
         tipo: l.tipo as TipoAparelho,
-        aparelhoId: (chromebook ? l.chromebookId : l.tabletId)!,
+        aparelhoId: chromebook ? l.chromebookId : l.tabletId, // null: ainda sem identificação
+        semIdentificacao,
+        // "SI-0007" enquanto não é identificado; depois, só como registro de como entrou
+        codigoProvisorio: semIdentificacao || l.identificadoEm ? codigoProvisorio(l.id) : null,
         patrimonio: chromebook ? l.cbPatrimonio : l.tbPatrimonio,
         identificacao: chromebook ? l.cbSerie : l.tbImei,
         modelo: chromebook ? l.cbModelo : null,
-        escolaId: chromebook ? l.cbEscolaId : l.tbEscolaId,
+        // escola de registro do aparelho; sem identificação, a escola de quem entregou
+        escolaId: semIdentificacao ? l.entradaEscolaId : chromebook ? l.cbEscolaId : l.tbEscolaId,
         descricao: l.descricao,
         aguardandoTela: l.aguardandoTela,
         entradaEm: l.entradaEm,
@@ -187,11 +206,12 @@ export function apresentarItem(i: ItemAberto, hoje: string) {
   const tipo = i.tipo === "chromebook" ? "Chromebook" : "Tablet";
   const dias = diasDesde(i.entradaEm, hoje);
   return {
-    rotulo: `${tipo} ${i.patrimonio ?? "sem patrimônio"}`,
+    rotulo: i.semIdentificacao ? `${tipo} sem identificação · ${i.codigoProvisorio}` : `${tipo} ${i.patrimonio ?? "sem patrimônio"}`,
     detalhe: [
       i.modelo,
       i.tipo === "chromebook" ? i.identificacao && `nº de série ${i.identificacao}` : i.identificacao && `IMEI ${i.identificacao}`,
       i.descricao,
+      !i.semIdentificacao && i.codigoProvisorio && `entrou sem identificação (${i.codigoProvisorio})`,
     ]
       .filter(Boolean)
       .join(" · "),

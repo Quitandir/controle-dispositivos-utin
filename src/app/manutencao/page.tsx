@@ -59,7 +59,12 @@ export default async function PaginaManutencao() {
               escolaNome: (i.escolaId !== null && nomeEscola.get(i.escolaId)) || "Sem escola",
               escolaHref: i.escolaId !== null ? `/escola/${i.escolaId}` : null,
               // abre a lista da escola só com este aparelho, como a busca da home
-              href: i.escolaId !== null ? `/escola/${i.escolaId}?aba=${i.tipo}s&foco=${i.aparelhoId}` : null,
+              href:
+                i.escolaId !== null && i.aparelhoId !== null
+                  ? `/escola/${i.escolaId}?aba=${i.tipo}s&foco=${i.aparelhoId}`
+                  : null,
+              semIdentificacao: i.semIdentificacao,
+              codigoProvisorio: i.codigoProvisorio,
             };
           })}
         />

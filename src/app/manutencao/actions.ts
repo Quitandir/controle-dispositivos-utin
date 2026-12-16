@@ -61,13 +61,14 @@ export type ResultadoBusca = { ok: true; aparelhos: AparelhoEncontrado[] } | { o
 
 const iguais = (coluna: unknown, termo: string) => sql`upper(trim(${coluna})) = upper(${termo})`;
 
-// Busca exata, como a da home: patrimônio ou nº de série do Chromebook, patrimônio do tablet.
+// Busca exata, como a da home: patrimônio ou nº de série do Chromebook, patrimônio ou IMEI do
+// tablet. O IMEI pode se repetir no cadastro: aí a tela mostra todos para escolher.
 export async function buscarAparelho(termoBruto: string): Promise<ResultadoBusca> {
   const usuario = await usuarioOuErro();
   if ("erro" in usuario) return { ok: false, erro: usuario.erro };
 
   const termo = termoBruto.trim();
-  if (!termo) return { ok: false, erro: "Digite o patrimônio ou o número de série" };
+  if (!termo) return { ok: false, erro: "Digite o patrimônio, o número de série ou o IMEI" };
 
   const [cbs, tbs, abertos] = await Promise.all([
     db
@@ -95,7 +96,7 @@ export async function buscarAparelho(termoBruto: string): Promise<ResultadoBusca
       })
       .from(tablets)
       .leftJoin(escolas, eq(escolas.id, tablets.escolaId))
-      .where(iguais(tablets.patrimonio, termo)),
+      .where(sql`${iguais(tablets.patrimonio, termo)} or ${iguais(tablets.imei, termo)}`),
     db
       .select({
         chromebookId: manutencaoItens.chromebookId,
@@ -146,7 +147,7 @@ export async function buscarAparelho(termoBruto: string): Promise<ResultadoBusca
     })),
   ];
   if (aparelhos.length === 0) {
-    return { ok: false, erro: `Nenhum Chromebook ou tablet com o patrimônio ou nº de série ${termo}.` };
+    return { ok: false, erro: `Nenhum Chromebook ou tablet com o patrimônio, nº de série ou IMEI ${termo}.` };
   }
   return { ok: true, aparelhos };
 }
@@ -165,7 +166,15 @@ export type ComprovanteEmitido = {
 
 export type ResultadoRegistro = { ok: true; comprovantes: ComprovanteEmitido[] } | { ok: false; erro: string };
 
-export type ItemEntrada = { tipo: TipoAparelho; id: number; descricao: string; aguardandoTela: boolean };
+// `id` null: aparelho sem identificação (sem etiqueta nem nº legível). Aí `escolaId` é a escola de
+// quem entregou, que recebe o comprovante, e a descrição é obrigatória (é por ela que se reconhece).
+export type ItemEntrada = {
+  tipo: TipoAparelho;
+  id: number | null;
+  escolaId?: number;
+  descricao: string;
+  aguardandoTela: boolean;
+};
 
 type Transacao = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -233,12 +242,19 @@ export async function registrarEntrada(itensBrutos: ItemEntrada[], pessoaBruta: 
     const vistos = new Set<string>();
     itens = itensBrutos
       .filter((i) => {
+        if (i.tipo !== "chromebook" && i.tipo !== "tablet") return false;
+        if (i.id === null) return true; // sem identificação: cada um é um aparelho
         const chave = `${i.tipo}-${i.id}`;
         if (vistos.has(chave)) return false;
         vistos.add(chave);
-        return i.tipo === "chromebook" || i.tipo === "tablet";
+        return true;
       })
       .map((i) => ({ ...i, descricaoLimpa: limparDescricao(i.descricao) }));
+    for (const i of itens) {
+      if (i.id !== null) continue;
+      if (!i.descricaoLimpa) throw new Error("Descreva cada aparelho sem identificação (marca, cor, defeito)");
+      if (!Number.isInteger(i.escolaId)) throw new Error("Escolha a escola de cada aparelho sem identificação");
+    }
   } catch (e) {
     return { ok: false, erro: mensagem(e) };
   }
@@ -251,8 +267,8 @@ export async function registrarEntrada(itensBrutos: ItemEntrada[], pessoaBruta: 
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('manutencao'))`);
 
       // aparelhos travados até o fim da transação, para ninguém mudar status ou escola no meio
-      const idsCb = itens.filter((i) => i.tipo === "chromebook").map((i) => i.id);
-      const idsTb = itens.filter((i) => i.tipo === "tablet").map((i) => i.id);
+      const idsCb = itens.flatMap((i) => (i.tipo === "chromebook" && i.id !== null ? [i.id] : []));
+      const idsTb = itens.flatMap((i) => (i.tipo === "tablet" && i.id !== null ? [i.id] : []));
       const cbs = idsCb.length
         ? await tx
             .select({
@@ -288,6 +304,12 @@ export async function registrarEntrada(itensBrutos: ItemEntrada[], pessoaBruta: 
 
       const porEscola = new Map<number, { item: (typeof itens)[number]; status: string | null }[]>();
       for (const item of itens) {
+        if (item.id === null) {
+          // sem identificação: vai para a escola escolhida, sem status (não há aparelho ligado ainda)
+          if (!escolasValidas.has(item.escolaId!)) throw new Error("Escola inválida para o aparelho sem identificação.");
+          porEscola.set(item.escolaId!, [...(porEscola.get(item.escolaId!) ?? []), { item, status: null }]);
+          continue;
+        }
         const ap = item.tipo === "chromebook" ? cbs.find((c) => c.id === item.id) : tbs.find((t) => t.id === item.id);
         if (!ap) throw new Error("Um dos equipamentos não foi encontrado. Recarregue a página.");
         const aberto = abertos.some((a) => (item.tipo === "chromebook" ? a.chromebookId : a.tabletId) === item.id);
@@ -334,7 +356,9 @@ export async function registrarEntrada(itensBrutos: ItemEntrada[], pessoaBruta: 
             aguardandoTelaEm: tela ? agora : null,
             aguardandoTelaPor: tela ? usuario.email : null,
           });
-          if (status !== STATUS_COM_A_UTIN) await mudarStatus(tx, item.tipo, item.id, status, STATUS_COM_A_UTIN, usuario.email);
+          if (item.id !== null && status !== STATUS_COM_A_UTIN) {
+            await mudarStatus(tx, item.tipo, item.id, status, STATUS_COM_A_UTIN, usuario.email);
+          }
         }
         criados.push({ id: ev.id, codigo: codigoComprovante(ano, numero), escola: escolasValidas.get(escolaId)! });
         numero++;
@@ -398,6 +422,10 @@ export async function registrarSaida(
       if (itens.length !== ids.length || itens.some((i) => i.saidaId !== null)) {
         throw new Error("Algum equipamento já saiu da UTIN enquanto isso. Recarregue a página e confira.");
       }
+      // combinado com o time em 16/12/2026: sem identificação não sai (identifique antes)
+      if (itens.some((i) => i.chromebookId === null && i.tabletId === null)) {
+        throw new Error("Equipamento sem identificação não pode sair da UTIN: identifique-o antes, na lista da manutenção.");
+      }
       if (itens.some((i) => (i.tipo === "chromebook" ? i.cbEscola : i.tbEscola) !== escolaId)) {
         throw new Error("Algum equipamento mudou de escola enquanto isso. Recarregue a página e confira.");
       }
@@ -456,7 +484,121 @@ export async function marcarAguardandoTela(itemId: number, valor: boolean): Prom
   return { ok: true };
 }
 
-export type ResultadoReenvio = { ok: true; enviado: boolean; aviso: string | null } | { ok: false; erro: string };
+export type ResultadoIdentificacao =
+  | { ok: true; rotulo: string; aviso: string | null } // aviso: o aparelho é de outra escola
+  | { ok: false; erro: string };
+
+// Liga um item que entrou sem identificação ao aparelho, depois do reparo (o time liga o aparelho e
+// vê o patrimônio). O status do aparelho vira "Com a UTIN", com histórico. Se ele for de outra
+// escola, passa para ela: a saída e o comprovante seguem a escola de registro.
+export async function identificarItem(itemId: number, tipo: TipoAparelho, aparelhoId: number): Promise<ResultadoIdentificacao> {
+  const usuario = await usuarioOuErro();
+  if ("erro" in usuario) return { ok: false, erro: usuario.erro };
+
+  try {
+    const r = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('manutencao'))`);
+
+      const [item] = await tx
+        .select({
+          tipo: manutencaoItens.tipo,
+          chromebookId: manutencaoItens.chromebookId,
+          tabletId: manutencaoItens.tabletId,
+          saidaId: manutencaoItens.saidaId,
+          entradaEscolaId: manutencaoEventos.escolaId,
+        })
+        .from(manutencaoItens)
+        .innerJoin(manutencaoEventos, eq(manutencaoEventos.id, manutencaoItens.entradaId))
+        .where(eq(manutencaoItens.id, itemId))
+        .for("update", { of: manutencaoItens });
+      if (!item || item.saidaId !== null) throw new Error("Este equipamento não está mais com a UTIN. Recarregue a página.");
+      if (item.chromebookId !== null || item.tabletId !== null) {
+        throw new Error("Este equipamento já foi identificado. Recarregue a página.");
+      }
+      if (item.tipo !== tipo) {
+        throw new Error(`O item foi registrado como ${item.tipo === "chromebook" ? "Chromebook" : "tablet"}: busque um aparelho desse tipo.`);
+      }
+
+      const ap =
+        tipo === "chromebook"
+          ? (
+              await tx
+                .select({
+                  rotulo: sql<string>`coalesce(${chromebooks.assetId}, ${chromebooks.serialNumber})`,
+                  status: chromebooks.status,
+                  googleStatus: chromebooks.googleStatus,
+                  escolaId: chromebooks.escolaId,
+                })
+                .from(chromebooks)
+                .where(eq(chromebooks.id, aparelhoId))
+                .for("update")
+            )[0]
+          : (
+              await tx
+                .select({ rotulo: tablets.patrimonio, status: tablets.status, googleStatus: sql<null>`null`, escolaId: tablets.escolaId })
+                .from(tablets)
+                .where(eq(tablets.id, aparelhoId))
+                .for("update")
+            )[0];
+      if (!ap) throw new Error("Aparelho não encontrado. Busque de novo.");
+      if (ap.googleStatus === DEPROVISIONADO) throw new Error(`${ap.rotulo} está desprovisionado no Admin Console.`);
+
+      const [aberto] = await tx
+        .select({ id: manutencaoItens.id })
+        .from(manutencaoItens)
+        .where(
+          and(
+            isNull(manutencaoItens.saidaId),
+            tipo === "chromebook" ? eq(manutencaoItens.chromebookId, aparelhoId) : eq(manutencaoItens.tabletId, aparelhoId),
+          ),
+        );
+      if (aberto) throw new Error(`${ap.rotulo} já está em outro item da manutenção.`);
+
+      const [escola] =
+        ap.escolaId === null
+          ? []
+          : await tx
+              .select({ nome: escolas.nome, categoria: escolas.categoria })
+              .from(escolas)
+              .where(eq(escolas.id, ap.escolaId));
+      if (!escola) throw new Error(`${ap.rotulo} não está ligado a nenhuma escola no sistema.`);
+      if (escola.categoria === CATEGORIA_EXTRAVIADOS) {
+        throw new Error(
+          `${ap.rotulo} está no card dos extraviados: mova-o para a UO da escola no Admin Console e atualize a escola antes.`,
+        );
+      }
+
+      await tx
+        .update(manutencaoItens)
+        .set({
+          chromebookId: tipo === "chromebook" ? aparelhoId : null,
+          tabletId: tipo === "tablet" ? aparelhoId : null,
+          statusAnterior: ap.status,
+          identificadoEm: new Date(),
+          identificadoPor: usuario.email,
+        })
+        .where(eq(manutencaoItens.id, itemId));
+      if (ap.status !== STATUS_COM_A_UTIN) {
+        await mudarStatus(tx, tipo, aparelhoId, ap.status, STATUS_COM_A_UTIN, usuario.email);
+      }
+
+      const rotulo = `${tipo === "chromebook" ? "Chromebook" : "Tablet"} ${ap.rotulo}`;
+      return {
+        rotulo,
+        aviso:
+          ap.escolaId !== item.entradaEscolaId
+            ? `${rotulo} é registrado na ${escola.nome}: passou para a lista dela, e a saída vai para ela.`
+            : null,
+      };
+    });
+    revalidar();
+    return { ok: true, ...r };
+  } catch (e) {
+    return { ok: false, erro: mensagem(e) };
+  }
+}
+
+export type ResultadoReenvio ={ ok: true; enviado: boolean; aviso: string | null } | { ok: false; erro: string };
 
 export async function reenviarComprovante(eventoId: number): Promise<ResultadoReenvio> {
   const usuario = await usuarioOuErro();

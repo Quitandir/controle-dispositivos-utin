@@ -16,7 +16,10 @@ export default async function PaginaSaida({ searchParams }: { searchParams: Prom
   const { escola } = await searchParams;
   const escolaId = escola && /^\d+$/.test(escola) ? Number(escola) : null;
 
-  const abertos = await itensAbertos();
+  // sem identificação não sai (combinado em 16/12/2026): fica fora da saída até ser identificado
+  const todosAbertos = await itensAbertos();
+  const abertos = todosAbertos.filter((i) => !i.semIdentificacao);
+  const semIdentificacao = todosAbertos.length - abertos.length;
   const contagem = new Map<number, number>();
   for (const i of abertos) if (i.escolaId !== null) contagem.set(i.escolaId, (contagem.get(i.escolaId) ?? 0) + 1);
   const listaEscolas = contagem.size
@@ -60,6 +63,18 @@ export default async function PaginaSaida({ searchParams }: { searchParams: Prom
               Escolha a escola em que os equipamentos estão registrados. É ela que recebe o comprovante, mesmo que quem
               retire seja de outra unidade.
             </p>
+            {semIdentificacao > 0 && (
+              <p className="mt-2 max-w-2xl text-sm text-ink-soft">
+                {semIdentificacao === 1
+                  ? "1 equipamento sem identificação não aparece aqui"
+                  : `${semIdentificacao} equipamentos sem identificação não aparecem aqui`}
+                : identifique-os antes, na{" "}
+                <Link href="/manutencao" className="font-semibold text-teal-deep hover:underline">
+                  lista da manutenção
+                </Link>
+                .
+              </p>
+            )}
             {escolaId !== null && (
               <p className="mt-3 text-sm font-semibold text-terracotta">Essa escola não tem equipamentos com a UTIN.</p>
             )}

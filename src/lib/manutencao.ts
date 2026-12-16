@@ -16,6 +16,12 @@ export function codigoComprovante(ano: number, numero: number): string {
   return `MAN-${ano}-${String(numero).padStart(4, "0")}`;
 }
 
+// Código provisório de um aparelho que entrou sem identificação (sem etiqueta de patrimônio nem
+// nº de série legível): o time escreve no aparelho para achar o item na lista. Vem do id do item.
+export function codigoProvisorio(itemId: number): string {
+  return `SI-${String(itemId).padStart(4, "0")}`;
+}
+
 export function nomeArquivoComprovante(tipo: TipoEvento, nomeEscola: string, codigo: string): string {
   return `${codigo} - ${ROTULO_EVENTO[tipo]} - ${nomeEscola.replace(/[\\/]/g, "-")}.pdf`;
 }
@@ -60,8 +66,16 @@ export type DadosComprovante = {
     descricao: string | null;
     aguardandoTela: boolean;
     entradaEm: string | null; // ISO, só na saída: quando o aparelho chegou à UTIN
+    provisorio: string | null; // "SI-0007": entrou sem identificação (só na entrada)
   }[];
 };
+
+// "Chromebook 130866", "Chromebook sem patrimônio (nº de série X)", "Tablet sem identificação (SI-0007)"
+export function rotuloItemComprovante(i: DadosComprovante["itens"][number]): string {
+  const tipo = i.tipo === "chromebook" ? "Chromebook" : "Tablet";
+  if (i.provisorio) return `${tipo} sem identificação (código provisório ${i.provisorio})`;
+  return `${tipo} ${i.patrimonio ?? `sem patrimônio (${i.tipo === "chromebook" ? "nº de série" : "IMEI"} ${i.identificacao ?? "—"})`}`;
+}
 
 const fmtDataHora = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -81,17 +95,19 @@ export function textoDeclaracao(d: DadosComprovante): string {
   const n = d.itens.length;
   const aparelhos = n === 1 ? "o equipamento relacionado acima" : `os ${n} equipamentos relacionados acima`;
   return d.tipo === "entrada"
-    ? `Declaro que entreguei à UTIN ${aparelhos}, pertencente${n === 1 ? "" : "s"} à unidade ${d.escola}, para manutenção.`
+    ? `Declaro que entreguei à UTIN ${aparelhos}, pertencente${n === 1 ? "" : "s"} à unidade ${d.escola}, para manutenção.` +
+        (temSemIdentificacao(d) ? ` ${AVISO_SEM_IDENTIFICACAO}` : "")
     : `Declaro que retirei da UTIN ${aparelhos}, pertencente${n === 1 ? "" : "s"} à unidade ${d.escola}, após manutenção.`;
 }
 
+export const temSemIdentificacao = (d: DadosComprovante) => d.itens.some((i) => i.provisorio);
+
+export const AVISO_SEM_IDENTIFICACAO =
+  "Os equipamentos sem identificação serão vinculados ao patrimônio depois do reparo; se forem de outra unidade, " +
+  "passam a ela.";
+
 function linhasItens(d: DadosComprovante): string[] {
-  return d.itens.map((i) => {
-    const tipo = i.tipo === "chromebook" ? "Chromebook" : "Tablet";
-    const partes = [`${tipo} ${i.patrimonio ?? `sem patrimônio (nº de série ${i.identificacao ?? "—"})`}`];
-    if (i.descricao) partes.push(i.descricao);
-    return `• ${partes.join(" — ")}`;
-  });
+  return d.itens.map((i) => `• ${[rotuloItemComprovante(i), i.descricao].filter(Boolean).join(" — ")}`);
 }
 
 export function assuntoEmailComprovante(d: DadosComprovante): string {
@@ -112,6 +128,7 @@ export function textoEmailComprovante(d: DadosComprovante): string {
     "",
     ...linhasItens(d),
     "",
+    ...(d.tipo === "entrada" && temSemIdentificacao(d) ? [AVISO_SEM_IDENTIFICACAO, ""] : []),
     "Este é um e-mail automático do sistema de controle de dispositivos. Em caso de dúvida, responda a esta mensagem.",
     "",
     "Atenciosamente,",
