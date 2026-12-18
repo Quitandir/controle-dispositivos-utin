@@ -12,11 +12,14 @@ export type StatusConferencia = (typeof STATUS_CONFERENCIA)[number]["valor"];
 
 export const FILTRO_CONFERENCIA_TODAS = "todas";
 
-// Por enquanto, só as escolas têm esse status (CEIA, setores e extraviados não)
+// As escolas têm esse status; CEIA e extraviados não.
 export const CATEGORIAS_COM_STATUS_CONFERENCIA = ["EMEF", "EMEI"];
 
-export function temStatusConferencia(categoria: string | null) {
-  return CATEGORIAS_COM_STATUS_CONFERENCIA.includes(categoria ?? "");
+// Setores (Administrativo) só quando ligados a uma UO de Chromebooks no Console: hoje, só o
+// "SME Time Google" (desde 18/12/2026). Os setores só com tablets continuam sem.
+export function temStatusConferencia(unidade: { categoria: string | null; orgUnitPath: string | null }) {
+  if (CATEGORIAS_COM_STATUS_CONFERENCIA.includes(unidade.categoria ?? "")) return true;
+  return unidade.categoria === "Administrativo" && unidade.orgUnitPath !== null;
 }
 
 export function statusConferenciaValido(v: string): v is StatusConferencia {

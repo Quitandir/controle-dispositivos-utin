@@ -373,7 +373,7 @@ export default async function PaginaEscola({
         </div>
 
         {/* status da conferência com o botão do Console ao lado; sem status (CEIA, setores), só o botão */}
-        {temStatusConferencia(escola.categoria) ? (
+        {temStatusConferencia(escola) ? (
           <SeletorConferencia
             escolaId={escolaId}
             valorInicial={escola.statusConferencia}

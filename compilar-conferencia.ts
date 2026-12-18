@@ -87,7 +87,7 @@ async function principal() {
     const base = {
       unidade: u.nome,
       categoria: u.categoria ?? "—",
-      conferencia: temStatusConferencia(u.categoria) ? rotuloConferencia(u.statusConferencia) : "—",
+      conferencia: temStatusConferencia(u) ? rotuloConferencia(u.statusConferencia) : "—",
     };
 
     if (v) {
