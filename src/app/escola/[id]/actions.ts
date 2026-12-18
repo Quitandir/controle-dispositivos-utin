@@ -597,10 +597,10 @@ export async function alterarStatusConferencia(escolaId: number, valor: string):
   if (!statusConferenciaValido(valor)) return { ok: false, erro: "Status inválido" };
 
   const [escola] = await db
-    .select({ categoria: escolas.categoria })
+    .select({ categoria: escolas.categoria, orgUnitPath: escolas.orgUnitPath })
     .from(escolas)
     .where(eq(escolas.id, escolaId));
-  if (!escola || !temStatusConferencia(escola.categoria)) {
+  if (!escola || !temStatusConferencia(escola)) {
     return { ok: false, erro: "Esta unidade não tem status de conferência" };
   }
 

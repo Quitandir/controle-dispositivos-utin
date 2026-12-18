@@ -85,8 +85,8 @@ export default async function Home({
   const doGrupo = (chave: string) => todasEscolas.filter((e) => grupoDaEscola(e.categoria) === chave);
   const totalDoGrupo = (chave: string) => doGrupo(chave).length;
 
-  // status da conferência: só nas escolas (EMEF e EMEI)
-  const comStatus = (chave: string) => doGrupo(chave).filter((e) => temStatusConferencia(e.categoria));
+  // status da conferência: escolas (EMEF e EMEI) e setores com UO no Console
+  const comStatus = (chave: string) => doGrupo(chave).filter((e) => temStatusConferencia(e));
   const finalizadasDoGrupo = (chave: string) =>
     comStatus(chave).filter((e) => statusConferenciaDe(e.statusConferencia) === "finalizado").length;
   const contagemConferencia = Object.fromEntries(
@@ -100,7 +100,7 @@ export default async function Home({
   const escolasDoGrupo = doGrupo(grupoAtivo).filter(
     (e) =>
       filtroConferencia === FILTRO_CONFERENCIA_TODAS ||
-      (temStatusConferencia(e.categoria) && statusConferenciaDe(e.statusConferencia) === filtroConferencia),
+      (temStatusConferencia(e) && statusConferenciaDe(e.statusConferencia) === filtroConferencia),
   );
 
   return (
@@ -155,7 +155,7 @@ export default async function Home({
             const cb = chromebooksPorEscola.get(e.id);
             const tb = tabletsPorEscola.get(e.id);
             const tl = telasPorEscola.get(e.id);
-            const statusConf = temStatusConferencia(e.categoria) ? statusConferenciaDe(e.statusConferencia) : null;
+            const statusConf = temStatusConferencia(e) ? statusConferenciaDe(e.statusConferencia) : null;
             return (
               <li key={e.id}>
                 <Link
