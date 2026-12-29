@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { chromebookNaConferencia } from "@/db/filtros";
 import { db } from "@/db/index";
-import { chromebooks, escolas, tablets, telas, telaVistorias } from "@/db/schema";
+import { chromebooks, escolas, manutencaoItens, tablets, telas, telaVistorias } from "@/db/schema";
 import { hojeBrasilia, type RetratoVisita } from "./relatorio";
 
 // Quantos dispositivos da escola ainda estão sem status. O relatório só pode
@@ -24,7 +24,7 @@ export async function montarRetrato(escolaId: number): Promise<RetratoVisita> {
   const [escola] = await db.select().from(escolas).where(eq(escolas.id, escolaId));
   if (!escola) throw new Error("Escola não encontrada");
 
-  const [listaChromebooks, listaTablets, listaTelas] = await Promise.all([
+  const [listaChromebooks, listaTablets, listaTelas, esperandoTela] = await Promise.all([
     db
       .select()
       .from(chromebooks)
@@ -32,7 +32,13 @@ export async function montarRetrato(escolaId: number): Promise<RetratoVisita> {
       .orderBy(asc(sql`coalesce(${chromebooks.assetId}, '')`), asc(chromebooks.serialNumber)),
     db.select().from(tablets).where(eq(tablets.escolaId, escolaId)).orderBy(asc(tablets.patrimonio)),
     db.select().from(telas).where(eq(telas.escolaId, escolaId)).orderBy(asc(telas.patrimonio)),
+    // Chromebooks com a UTIN esperando a escola comprar a tela
+    db
+      .select({ id: manutencaoItens.chromebookId })
+      .from(manutencaoItens)
+      .where(and(isNull(manutencaoItens.saidaId), eq(manutencaoItens.aguardandoTela, true))),
   ]);
+  const idsTela = new Set(esperandoTela.map((e) => e.id));
 
   // última vistoria de cada tela
   const vistorias = listaTelas.length
@@ -60,6 +66,7 @@ export async function montarRetrato(escolaId: number): Promise<RetratoVisita> {
       status: c.status ?? "",
       ultimoSyncGoogle: c.ultimoSyncGoogle?.toISOString() ?? null,
       ultimoUsuario: c.ultimoUsuario,
+      ...(idsTela.has(c.id) ? { aguardandoTela: true } : {}),
     })),
     tablets: listaTablets.map((t) => ({ patrimonio: t.patrimonio, imei: t.imei, status: t.status ?? "" })),
     telas: listaTelas.flatMap((t) => {

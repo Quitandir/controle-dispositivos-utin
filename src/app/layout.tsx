@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Work_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
+import VoltarAoTopo from "./components/VoltarAoTopo";
 
 const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces" });
 const workSans = Work_Sans({ subsets: ["latin"], variable: "--font-work-sans" });
@@ -20,7 +21,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="pt-BR"
       className={`${fraunces.variable} ${workSans.variable} ${plexMono.variable}`}
     >
-      <body className="font-sans antialiased">{children}</body>
+      <body className="font-sans antialiased">
+        {children}
+        <VoltarAoTopo />
+      </body>
     </html>
   );
 }

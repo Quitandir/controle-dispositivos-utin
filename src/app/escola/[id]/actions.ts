@@ -1,12 +1,13 @@
 "use server";
 
 import * as Sentry from "@sentry/nextjs";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/index";
 import {
   chromebooks,
   escolas,
+  manutencaoItens,
   statusHistorico,
   tablets,
   tabletStatusHistorico,
@@ -22,14 +23,33 @@ import {
   type StatusConferencia,
 } from "@/lib/conferencia";
 import { hojeBrasilia, LIMITE_OBSERVACOES } from "@/lib/relatorio";
-import { statusValido, statusValidoTablet } from "@/lib/status";
+import { STATUS_COM_A_UTIN, statusValido, statusValidoTablet } from "@/lib/status";
 import { sincronizarUO } from "@/lib/sync-chromebooks";
 import { validarVistoria, type DadosVistoria } from "@/lib/telas";
 import { exigirUsuario, type UsuarioSessao } from "@/lib/usuario";
 
+// "Com a UTIN" só muda pela tela Manutenção (entrada e saída), nunca pela lista da escola.
+const MSG_COM_A_UTIN = "Este aparelho está com a UTIN: o status muda pela saída, na tela Manutenção.";
+
+type Transacao = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function emManutencao(tx: Transacao, tipo: "chromebook" | "tablet", id: number) {
+  const [aberto] = await tx
+    .select({ id: manutencaoItens.id })
+    .from(manutencaoItens)
+    .where(
+      and(
+        tipo === "chromebook" ? eq(manutencaoItens.chromebookId, id) : eq(manutencaoItens.tabletId, id),
+        isNull(manutencaoItens.saidaId),
+      ),
+    );
+  return !!aberto;
+}
+
 export async function atualizarStatus(chromebookId: number, novoStatus: string) {
   const { email } = await exigirUsuario();
   if (!statusValido(novoStatus)) throw new Error("Status inválido");
+  if (novoStatus === STATUS_COM_A_UTIN) throw new Error(MSG_COM_A_UTIN);
 
   await db.transaction(async (tx) => {
     const [atual] = await tx
@@ -38,6 +58,7 @@ export async function atualizarStatus(chromebookId: number, novoStatus: string) 
       .where(eq(chromebooks.id, chromebookId));
     if (!atual) throw new Error("Chromebook não encontrado");
     if (atual.status === novoStatus) return;
+    if (await emManutencao(tx, "chromebook", chromebookId)) throw new Error(MSG_COM_A_UTIN);
 
     await tx
       .update(chromebooks)
@@ -59,6 +80,7 @@ export async function atualizarStatus(chromebookId: number, novoStatus: string) 
 export async function atualizarStatusTablet(tabletId: number, novoStatus: string) {
   const { email } = await exigirUsuario();
   if (!statusValidoTablet(novoStatus)) throw new Error("Status inválido");
+  if (novoStatus === STATUS_COM_A_UTIN) throw new Error(MSG_COM_A_UTIN);
 
   await db.transaction(async (tx) => {
     const [atual] = await tx
@@ -67,6 +89,7 @@ export async function atualizarStatusTablet(tabletId: number, novoStatus: string
       .where(eq(tablets.id, tabletId));
     if (!atual) throw new Error("Tablet não encontrado");
     if (atual.status === novoStatus) return;
+    if (await emManutencao(tx, "tablet", tabletId)) throw new Error(MSG_COM_A_UTIN);
 
     await tx
       .update(tablets)
@@ -104,7 +127,9 @@ export async function reverterLocalizado(chromebookId: number): Promise<string |
       .where(and(eq(statusHistorico.chromebookId, chromebookId), eq(statusHistorico.statusNovo, "localizado")))
       .orderBy(desc(statusHistorico.alteradoEm), desc(statusHistorico.id))
       .limit(1);
-    const anterior = ultima?.statusAnterior ?? null;
+    // depois da saída da manutenção o histórico diz "Com a UTIN → localizado"; desmarcar não pode
+    // devolver o aparelho à UTIN, então volta a não conferido
+    const anterior = ultima?.statusAnterior === STATUS_COM_A_UTIN ? null : (ultima?.statusAnterior ?? null);
 
     await tx
       .update(chromebooks)
@@ -141,7 +166,7 @@ export async function reverterLocalizadoTablet(tabletId: number): Promise<string
       .where(and(eq(tabletStatusHistorico.tabletId, tabletId), eq(tabletStatusHistorico.statusNovo, "localizado")))
       .orderBy(desc(tabletStatusHistorico.alteradoEm), desc(tabletStatusHistorico.id))
       .limit(1);
-    const anterior = ultima?.statusAnterior ?? null;
+    const anterior = ultima?.statusAnterior === STATUS_COM_A_UTIN ? null : (ultima?.statusAnterior ?? null);
 
     await tx
       .update(tablets)
@@ -268,6 +293,10 @@ export async function transferirTablet(
       return { ok: false, erro: "Este tablet mudou de escola enquanto isso. Recarregue a página e confira." };
     }
     if (atual.escolaId === escolaDestinoId) return { ok: false, erro: "O tablet já está nesta escola." };
+    // a escola só muda depois da manutenção: o comprovante de saída vai para a escola de registro
+    if (await emManutencao(tx, "tablet", tabletId)) {
+      return { ok: false, erro: "Este tablet está com a UTIN. Registre a saída na tela Manutenção antes de transferir." };
+    }
 
     const [destino] = await tx
       .select({ nome: escolas.nome, categoria: escolas.categoria })

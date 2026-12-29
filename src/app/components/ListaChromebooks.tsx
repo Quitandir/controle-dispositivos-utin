@@ -13,6 +13,7 @@ export type ItemChromebook = {
   notes: string | null;
   status: string | null;
   atualizadoEm: string | null; // já formatada no servidor
+  manutencao: string | null; // com a UTIN: "desde 02/12/2026 · MAN-2026-0001"
 };
 
 const COLUNAS = "md:grid-cols-[9rem_1fr_18rem_1fr_9rem]";
@@ -94,7 +95,7 @@ export default function ListaChromebooks({
               </span>
             </div>
             <div className="text-sm text-ink-soft">{c.model}</div>
-            <SeletorStatus tipo="chromebook" id={c.id} statusInicial={c.status} />
+            <SeletorStatus tipo="chromebook" id={c.id} statusInicial={c.status} manutencao={c.manutencao} />
             <div className="text-sm text-ink-soft">{c.notes}</div>
             <div className="font-mono text-xs text-ink-soft">
               {c.atualizadoEm ?? "—"}

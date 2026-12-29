@@ -14,7 +14,7 @@ import {
 } from "./relatorio";
 
 // Cores da identidade visual do sistema (globals.css)
-const COR = {
+export const COR = {
   ink: "#2C2620",
   inkSoft: "#5B534A",
   teal: "#2F6659",
@@ -99,8 +99,9 @@ export function PaginaRelatorio({ retrato: r, cab }: { retrato: RetratoVisita; c
   const colunasPendencia: Coluna<ItemPendencia>[] = [
     { titulo: "Tipo", largura: "12%", valor: (i) => i.tipo },
     { titulo: "Patrimônio", largura: "13%", valor: (i) => i.patrimonio ?? "sem patrimônio" },
-    { titulo: "Nº de série / IMEI", largura: "20%", valor: (i) => traco(i.identificacao) },
-    { titulo: "Modelo", largura: "25%", valor: (i) => traco(i.modelo) },
+    // 24%: o nº de série dos Chromebooks Acer tem 22 caracteres sem espaço e não quebra
+    { titulo: "Nº de série / IMEI", largura: "24%", valor: (i) => traco(i.identificacao) },
+    { titulo: "Modelo", largura: "21%", valor: (i) => traco(i.modelo) },
     { titulo: "Último uso registrado no Google", largura: "30%", valor: ultimoContato },
   ];
 
@@ -149,7 +150,12 @@ export function PaginaRelatorio({ retrato: r, cab }: { retrato: RetratoVisita; c
                 { titulo: "Patrimônio", largura: "20%", valor: (c) => c.patrimonio ?? "sem patrimônio" },
                 { titulo: "Nº de série", largura: "24%", valor: (c) => traco(c.serie) },
                 { titulo: "Modelo", largura: "30%", valor: (c) => traco(c.modelo) },
-                { titulo: "Status", largura: "20%", valor: (c) => rotuloStatus("chromebook", c.status), destaque: (c) => c.status === "nao_localizado" },
+                {
+                  titulo: "Status",
+                  largura: "20%",
+                  valor: (c) => rotuloStatus("chromebook", c.status) + (c.aguardandoTela ? " (aguardando tela)" : ""),
+                  destaque: (c) => c.status === "nao_localizado",
+                },
               ]}
             />
           </>
@@ -201,7 +207,7 @@ export function PaginaRelatorio({ retrato: r, cab }: { retrato: RetratoVisita; c
                 { titulo: "Total", largura: "9%", valor: (l) => String(l.total) },
                 { titulo: "Localizados", largura: "14%", valor: (l) => String(l.localizado) },
                 { titulo: "Não localizados", largura: "17%", valor: (l) => String(l.nao_localizado), destaque: (l) => l.nao_localizado > 0 },
-                { titulo: "Recolhidos", largura: "14%", valor: (l) => String(l.recolhido) },
+                { titulo: "Com a UTIN", largura: "14%", valor: (l) => String(l.recolhido) },
                 { titulo: "Baixados", largura: "12%", valor: (l) => (l.tipo === "Tablets" ? String(l.baixado) : "—") },
                 { titulo: "Com BO", largura: "14%", valor: (l) => (l.tipo === "Tablets" ? String(l.com_bo) : "—") },
               ]}
@@ -237,15 +243,15 @@ export function PaginaRelatorio({ retrato: r, cab }: { retrato: RetratoVisita; c
 
         {recolhidos.length > 0 && (
           <>
-            <Text style={s.secao}>Dispositivos recolhidos pela UTIN ({recolhidos.length})</Text>
-            <Tabela itens={recolhidos} colunas={colunasPendencia.slice(0, 4).map((c) => (c.titulo === "Modelo" ? { ...c, largura: "50%" } : c))} />
+            <Text style={s.secao}>Dispositivos com a UTIN, em manutenção ({recolhidos.length})</Text>
+            <Tabela itens={recolhidos} colunas={colunasPendencia.slice(0, 4).map((c) => (c.titulo === "Modelo" ? { ...c, largura: "51%" } : c))} />
           </>
         )}
 
         {comBo.length > 0 && (
           <>
             <Text style={s.secao}>Dispositivos com boletim de ocorrência ({comBo.length})</Text>
-            <Tabela itens={comBo} colunas={colunasPendencia.slice(0, 4).map((c) => (c.titulo === "Modelo" ? { ...c, largura: "50%" } : c))} />
+            <Tabela itens={comBo} colunas={colunasPendencia.slice(0, 4).map((c) => (c.titulo === "Modelo" ? { ...c, largura: "51%" } : c))} />
             <Text style={s.paragrafo}>{TEXTO_COM_BO}</Text>
           </>
         )}
